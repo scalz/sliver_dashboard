@@ -23,6 +23,29 @@ import 'package:state_beacon/state_beacon.dart';
 /// during deepest-first pointer event dispatch.
 int? _focusClaimedPointer;
 
+/// Whether the shell of [w] takes the keyboard focus and handles shortcuts.
+///
+/// Under `NavigationMode.directional`, `FocusableActionDetector`
+/// ignores `enabled` for `canRequestFocus`, so the node's own flag cannot say
+/// whether the shell is interactive. Every focus decision reads this instead.
+bool _isShellInteractive(DashboardItem w) =>
+    w.isEditing && (!w.item.isStatic || w.item.isSectionBarrier) && !w.isFeedback;
+
+/// A [CallbackAction] that declines its key when it has nothing to do.
+///
+/// A plain [CallbackAction] is always enabled, so its shortcut consumes
+/// the key even when the callback is a no-op. Disabled, the key falls through
+/// to the ancestors' shortcuts (`Escape` reaches the route).
+class _GuardedCallbackAction<T extends Intent> extends CallbackAction<T> {
+  _GuardedCallbackAction({required this.enabledWhen, required super.onInvoke});
+
+  /// Read at key time: the action is a `State`-lifetime singleton.
+  final bool Function() enabledWhen;
+
+  @override
+  bool isEnabled(T intent) => enabledWhen();
+}
+
 /// A widget that wraps a single dashboard item, handling caching, focus,
 /// edit mode interactions, and accessibility.
 ///
@@ -190,6 +213,12 @@ class _DashboardItemState extends State<DashboardItem>
   void didUpdateWidget(DashboardItem oldWidget) {
     super.didUpdateWidget(oldWidget);
 
+    if (_focusNode.hasPrimaryFocus &&
+        _isShellInteractive(oldWidget) &&
+        !_isShellInteractive(widget)) {
+      _handOffShellFocusAfterFrame();
+    }
+
     // PERFORMANCE CRITICAL:
     // We intentionally ignore `widget.builder` changes here.
     // We only invalidate the cache if the item content (w, h, id, static…)
@@ -267,7 +296,7 @@ class _DashboardItemState extends State<DashboardItem>
   /// Skips if a descendant (like an application TextField) already holds focus.
   void _handlePointerDownFocus(PointerDownEvent event) {
     if (_focusClaimedPointer == event.pointer) return;
-    if (!_focusNode.canRequestFocus) return;
+    if (!_isShellInteractive(widget) || !_focusNode.canRequestFocus) return;
     _focusClaimedPointer = event.pointer;
     if (_focusNode.hasFocus) return;
     _focusNode.requestFocus();
@@ -287,6 +316,24 @@ class _DashboardItemState extends State<DashboardItem>
       // Only our own node: a descendant (an application text field) that holds
       // the focus must keep it.
       if (_focusNode.hasPrimaryFocus) _focusNode.unfocus();
+    });
+  }
+
+  /// Moves the focus off a shell that stopped being interactive (edit mode
+  /// left, item made static): to its first traversable descendant, else away.
+  ///
+  /// Under `NavigationMode.directional` the shell stays focusable, so
+  /// the framework leaves the focus on a node that is no longer a stop.
+  /// Post-frame, so the descendants' own `Focus` widgets are up to date.
+  void _handOffShellFocusAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_focusNode.hasPrimaryFocus || _isShellInteractive(widget)) return;
+      final target = _focusNode.traversalDescendants.firstOrNull;
+      if (target != null) {
+        target.requestFocus();
+      } else {
+        _focusNode.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+      }
     });
   }
 
@@ -323,14 +370,18 @@ class _DashboardItemState extends State<DashboardItem>
         return null;
       },
     ),
-    DashboardCancelInteractionIntent: CallbackAction<DashboardCancelInteractionIntent>(
+    DashboardCancelInteractionIntent: _GuardedCallbackAction<DashboardCancelInteractionIntent>(
+      enabledWhen: () {
+        final controller = DashboardControllerProvider.of(context);
+        return _isActive(controller) || controller.selectedItemIds.peek().isNotEmpty;
+      },
       onInvoke: (_) {
         final controller = DashboardControllerProvider.of(context);
         if (_isActive(controller)) {
           final guidance = controller.guidance ?? DashboardGuidance.byDefault;
           controller.cancelInteraction();
           _announce(guidance.a11yCancel);
-        } else if (controller.selectedItemIds.peek().isNotEmpty) {
+        } else {
           controller.clearSelection();
         }
         return null;
@@ -425,21 +476,17 @@ class _DashboardItemState extends State<DashboardItem>
         return null;
       },
     ),
-    DashboardUndoIntent: CallbackAction<DashboardUndoIntent>(
+    DashboardUndoIntent: _GuardedCallbackAction<DashboardUndoIntent>(
+      enabledWhen: () => DashboardControllerProvider.of(context).canUndo.peek(),
       onInvoke: (_) {
-        final controller = DashboardControllerProvider.of(context);
-        if (controller.canUndo.peek()) {
-          controller.undo().ignore();
-        }
+        DashboardControllerProvider.of(context).undo().ignore();
         return null;
       },
     ),
-    DashboardRedoIntent: CallbackAction<DashboardRedoIntent>(
+    DashboardRedoIntent: _GuardedCallbackAction<DashboardRedoIntent>(
+      enabledWhen: () => DashboardControllerProvider.of(context).canRedo.peek(),
       onInvoke: (_) {
-        final controller = DashboardControllerProvider.of(context);
-        if (controller.canRedo.peek()) {
-          controller.redo().ignore();
-        }
+        DashboardControllerProvider.of(context).redo().ignore();
         return null;
       },
     ),
@@ -569,6 +616,7 @@ class _DashboardItemState extends State<DashboardItem>
     final style = widget.itemStyle;
 
     final shortcuts = _shortcutsFor(shortcutsConfig, isActive: isActive);
+    final interactive = _isShellInteractive(widget);
 
     final decoration = _resolveDecoration(
       style: style,
@@ -590,10 +638,11 @@ class _DashboardItemState extends State<DashboardItem>
         focusNode: _focusNode,
         actions: _actions,
         shortcuts: widget.isEditing ? shortcuts : {},
-        // Enable interaction if the item is dynamic OR if it is an interactive section barrier
-        enabled: widget.isEditing &&
-            (!widget.item.isStatic || widget.item.isSectionBarrier) &&
-            !widget.isFeedback,
+        enabled: interactive,
+        // Reason: `enabled` alone leaves the shell focusable under
+        // `NavigationMode.directional` (D-pad UIs): an invisible extra stop
+        // in front of the tile's own content. The tile content is unaffected.
+        skipTraversal: !interactive,
         onFocusChange: (hasFocus) {
           // If we lose focus while item was active (eg. moving),
           // cancel interaction to clean state (close Trash, put back item).

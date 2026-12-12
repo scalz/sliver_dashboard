@@ -1,3 +1,21 @@
+## 2.12.0 (unreleased)
+
+### Added
+
+- **Remotes and game pads:** `select` (a remote's centre button) and `gameButtonA` join `Space` /
+`Enter` in the default `grab` / `drop` keys. Custom `DashboardShortcuts` are unaffected.
+- README: cancelling a keyboard grab from a remote's Back (`PopScope` + `cancelInteraction`).
+
+### Fixed
+
+- `NavigationMode.directional` (Android TV, D-pad UIs): outside edit mode, and on static tiles, the
+tile's shell was a focus stop and took the focus on a press, an invisible stop in front of the tile's
+own content. It is now a stop only on an editable tile, in both navigation modes; the content's focus
+is untouched.
+- Leaving edit mode while a tile holds the focus hands it to the tile's first focusable descendant.
+- `Escape` with nothing to cancel or deselect, and `Undo` / `Redo` with an empty history, no longer
+consume the key: it reaches the ancestors' shortcuts (a route's `Escape`).
+
 ## 2.11.0
 
 All additions are opt-in: with the defaults, nothing changes.

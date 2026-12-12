@@ -9,10 +9,14 @@ class DashboardShortcuts {
     this.grab = const {
       SingleActivator(LogicalKeyboardKey.space),
       SingleActivator(LogicalKeyboardKey.enter),
+      SingleActivator(LogicalKeyboardKey.select),
+      SingleActivator(LogicalKeyboardKey.gameButtonA),
     },
     this.drop = const {
       SingleActivator(LogicalKeyboardKey.space),
       SingleActivator(LogicalKeyboardKey.enter),
+      SingleActivator(LogicalKeyboardKey.select),
+      SingleActivator(LogicalKeyboardKey.gameButtonA),
     },
     this.cancel = const {
       SingleActivator(LogicalKeyboardKey.escape),
@@ -76,12 +80,20 @@ class DashboardShortcuts {
   static const DashboardShortcuts defaultShortcuts = DashboardShortcuts();
 
   /// Keys to grab (start dragging) an item.
+  ///
+  /// Defaults to `Space`, `Enter`, a remote's centre button
+  /// ([LogicalKeyboardKey.select]) and a game pad's
+  /// [LogicalKeyboardKey.gameButtonA].
   final Set<ShortcutActivator> grab;
 
-  /// Keys to drop (stop dragging) an item.
+  /// Keys to drop (stop dragging) an item. Same defaults as [grab].
   final Set<ShortcutActivator> drop;
 
   /// Keys to cancel the interaction or clear selection.
+  ///
+  /// With nothing to cancel, the key is not consumed and reaches the
+  /// ancestors' shortcuts (a route's `Escape`). A remote's Back is a route
+  /// pop, not a key: see the README's keyboard section.
   final Set<ShortcutActivator> cancel;
 
   /// Keys to move the item up.

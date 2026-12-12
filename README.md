@@ -1596,14 +1596,37 @@ The dashboard is fully accessible out of the box. When **Edit Mode** is enabled,
 | Key | Action |
 | :--- | :--- |
 | **Tab** / **Shift + Tab** | Focus the next / previous item. |
-| **Space** / **Enter** | **Grab** the focused item (arm drag) or **Drop** the item. |
+| **Space** / **Enter** / remote **OK** (`select`) / game pad **A** | **Grab** the focused item (arm drag) or **Drop** the item. |
 | **Arrow Keys** | **Move** the grabbed item (Up, Down, Left, Right). |
 | **Delete** / **Backspace** | **Delete** the selected or focused item(s) (fires `onWillDelete` / `onItemsDeleted`). |
 | **Ctrl + A** / **Cmd + A** | **Select all** non-static items in the grid. |
 | **Ctrl + D** / **Cmd + D** | **Duplicate** the selected item(s) via `onCloneRequested`. |
 | **Ctrl + Z** / **Cmd + Z** | **Undo** the last layout change. |
 | **Ctrl + Y** / **Cmd + Shift + Z** | **Redo** the last undone layout change. |
-| **Escape** | **Cancel** current drag movement, or **Deselect all** when idle. |
+| **Escape** | **Cancel** current drag movement, or **Deselect all** when idle. With nothing to cancel, the key reaches your own shortcuts. |
+
+Outside edit mode, and on static tiles, the item shell is never a focus stop, in both navigation
+modes: with `NavigationMode.directional` (Android TV, D-pad UIs), the D-pad moves between the focus
+nodes your tile content declares. In edit mode, arrows move the focus between tiles until one is
+grabbed, then move the grabbed tile.
+
+**Remote Back button:** on Android TV, Back is a route pop, not a key event the grid sees. To let it
+cancel a keyboard grab instead of leaving the page:
+
+```dart
+Builder(
+  builder: (context) {
+    final dragging = controller.isDragging.watch(context);
+    return PopScope(
+      canPop: !dragging,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) controller.cancelInteraction();
+      },
+      child: Dashboard(controller: controller, itemBuilder: buildTile),
+    );
+  },
+)
+```
 
 **Screen Readers:** The dashboard integrates with `SemanticsService` to announce:
 *   Item selection ("Item {id} grabbed").

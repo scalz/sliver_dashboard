@@ -133,6 +133,22 @@ The project follows a strict separation of concerns. **Do not violate layer boun
     (`Escape`, `clearSelection()`), never merely because nothing is selected —
     that is the normal state of a grid a user is Tabbing into, and releasing
     there makes the grid unreachable by keyboard.
+  - **Rule — The shell's focusability is `_isShellInteractive`, never the
+    node's `canRequestFocus` (INVARIANT):** under `NavigationMode.directional`,
+    `FocusableActionDetector` makes its `Focus` focusable whatever `enabled`
+    says, so the node's flag lies. Three sites read the predicate:
+    `skipTraversal: !interactive` (no Tab / D-pad stop), `_handlePointerDownFocus`
+    (no press focus), and the `didUpdateWidget` transition that hands a focused
+    shell to its first traversable descendant (post-frame, gated on
+    `hasPrimaryFocus`: leaving edit mode schedules at most one callback). No
+    `ExcludeFocus` (it excludes the tile content) and no `MediaQuery` override
+    around the detector (it reaches the content, and makes every shell depend on
+    the whole `MediaQuery`). Gate: `test/view/directional_focus_test.dart`.
+  - **Rule — An action with nothing to do is DISABLED, not a no-op:** a
+    `CallbackAction` is always enabled, so its shortcut consumes the key. Cancel
+    (no gesture, no selection) and Undo / Redo (empty history) are
+    `_GuardedCallbackAction`s, so the key reaches the route. `enabledWhen` runs
+    at key time only. Any new action that can be a no-op follows the pattern.
 - **Minimap:** two-layer painting is mandatory: items layer (`RepaintBoundary`, batched `Path`, repaint only on layout instance change) + viewport painter bound via `super(repaint: scrollController)`. Never merge them back into one painter; never repaint items on scroll.
 - **Painters:** every `CustomPainter` parameter type must have value `==`/`hashCode` (see `SlotMetrics`) so `shouldRepaint` can short-circuit. `shouldRepaint => true` is forbidden.
   - **Corollary — never hand a painter a `RenderObject`.** A render-object reference is stable across mutations of its own `constraints`/`geometry`, so `shouldRepaint` cannot see them: the painted output would depend on state the comparison ignores. `GridBackgroundPainter` therefore takes `sliverLayoutStart` and `sliverContentExtent` as plain `double`s, resolved by `DashboardGrid`. This is what turned a permanent misalignment into, at worst, a one-frame one.
@@ -285,6 +301,7 @@ The project follows a strict separation of concerns. **Do not violate layer boun
   - **Sliver Integration:** Test feedback clipping when scrolled under an AppBar.
   - **Repaint Spies:** minimap viewport repaints on scroll; items layer does NOT repaint on pure scroll; grid background short-circuits on identical `SlotMetrics`.
   - **Lifecycle:** keep-alives released after drag end (live `State` count returns to viewport+cache size); `scrollToItem` does not hang without an attached overlay.
+  - **Directional navigation:** in both `NavigationMode`s, outside edit mode and on static tiles, the shell is never a traversal stop nor focused by a press, and arrows move between the tiles' own content without remounting it; leaving edit mode hands the focus to the content; `Escape` / `Undo` / `Redo` with nothing to do reach an ancestor `CallbackShortcuts`; `select` / `gameButtonA` grab and drop (`test/view/directional_focus_test.dart`).
   - **Slot stability:** toggling `gridStyle` / `backgroundBuilder` on `DashboardOverlay` (both directions) must not remount `child` and must not reset the scroll offset. Assert MOUNTS, not `find`: a remount leaves the same widgets on screen, so only an `initState` counter placed inside `child` can see it. Applies to any conditional child added to that `Stack`.
 - **Padded-Geometry Tests (mandatory, must stay green):**
   - Background grid origin == real tile origin; drag-feedback origin == pointer delta; `scrollToItem(alignment: 0)` lands at the viewport top — **all with `padding: EdgeInsets.all(20)`**, plus a zero-padding mirror case asserting the historical geometry is untouched.
